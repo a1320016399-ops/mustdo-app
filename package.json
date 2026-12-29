@@ -1,0 +1,27 @@
+{
+  "name": "mustdo-ios-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "必做清单 - 可在 iPhone 主屏幕安装的离线 PWA",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/generate-sw.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "~5.9.2",
+    "vite": "^8.4.6"
+  }
+}

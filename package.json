@@ -1,6 +1,6 @@
 {
   "name": "mustdo-ios-web",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "必做清单 - 可在 iPhone 主屏幕安装的离线 PWA",

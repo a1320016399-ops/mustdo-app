@@ -9,6 +9,16 @@ const KEYS = {
   INITIALIZED: 'mustdo_initialized',
 } as const;
 
+/**
+ * 每周、每月清单会跨周期保留，只有手动刷新才切换。
+ * 每日清单仍然按自然日切换。
+ */
+const PERSISTENT_CATEGORIES = new Set<Category>(['weekly', 'monthly']);
+
+function activePeriodKey(category: Category): string {
+  return `mustdo_active_${category}`;
+}
+
 // Safari 无痕模式或存储空间受限时，localStorage 可能不可用。
 // 此时退回内存存储，至少保证当前页面可以继续使用。
 const memory = new Map<string, string>();
@@ -150,12 +160,41 @@ async function saveTasks(tasks: TaskInstance[]): Promise<void> {
 }
 
 export async function getTasksForCategory(category: Category): Promise<TaskInstance[]> {
-  const period = getPeriod(category);
   const allTasks = await getAllTasks();
-  return allTasks.filter((task) => task.category === category && task.period === period);
+  const categoryTasks = allTasks.filter((task) => task.category === category);
+
+  // 每日清单仍然跟随当天日期。
+  if (!PERSISTENT_CATEGORIES.has(category)) {
+    const period = getPeriod(category);
+    return categoryTasks.filter((task) => task.period === period);
+  }
+
+  // 每周/每月清单使用最后一次手动刷新时记录的清单周期，
+  // 因此跨越周一或月初后仍然显示原来的任务和进度。
+  const activePeriod = readRaw(activePeriodKey(category));
+  if (activePeriod) {
+    return categoryTasks.filter((task) => task.period === activePeriod);
+  }
+
+  // 旧版本数据没有 activePeriod 标记时，优先沿用当前周期；
+  // 如果当前周期没有清单（刚跨过周期边界），则回退到最近生成的那一批。
+  const currentPeriod = getPeriod(category);
+  const currentTasks = categoryTasks.filter((task) => task.period === currentPeriod);
+  if (currentTasks.length > 0) {
+    writeRaw(activePeriodKey(category), currentPeriod);
+    return currentTasks;
+  }
+
+  const latestPeriod = categoryTasks[categoryTasks.length - 1]?.period;
+  if (latestPeriod) {
+    writeRaw(activePeriodKey(category), latestPeriod);
+    return categoryTasks.filter((task) => task.period === latestPeriod);
+  }
+
+  return [];
 }
 
-/** 清除当前周期的任务，并按最新模板重新生成 */
+/** 清除当前周期的任务，并按最新模板重新生成。每日清单按自然日切换，每周/每月只由手动刷新切换。 */
 export async function refreshTasksForCategory(category: Category): Promise<TaskInstance[]> {
   const period = getPeriod(category);
   const allTasks = await getAllTasks();
@@ -176,6 +215,11 @@ export async function refreshTasksForCategory(category: Category): Promise<TaskI
     }));
 
   await saveTasks([...remaining, ...newTasks]);
+
+  if (PERSISTENT_CATEGORIES.has(category)) {
+    writeRaw(activePeriodKey(category), period);
+  }
+
   return newTasks;
 }
 

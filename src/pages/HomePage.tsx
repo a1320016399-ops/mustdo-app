@@ -120,7 +120,7 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
     if (hasGenerated) {
       const confirmed = await confirm({
         title: '刷新清单',
-        message: '将清除本期所有任务进度，并按最新模板重新生成，确认继续？',
+        message: '将清除当前清单的所有任务进度，并按最新模板重新生成，确认继续？',
         confirmText: '清除并刷新',
         tone: 'danger',
       });
@@ -204,20 +204,19 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
           type="button"
           className="icon-button"
           onClick={() => void handleRefresh()}
-          aria-label="按模板刷新本期清单"
+          aria-label="按模板刷新当前清单"
           title="刷新清单"
         >
           <RefreshIcon size={20} />
         </button>
-
       </div>
 
       {hasGenerated ? (
         <section className={`progress-card ${allDone ? 'is-complete' : ''}`}>
           <div className="progress-head">
             <div>
-              <p className="eyebrow">本期进度 · {categoryLabel}</p>
-              <h2>{allDone ? '本期全部完成' : `还剩 ${remainingTasks.length} 项`}</h2>
+              <p className="eyebrow">当前清单 · {categoryLabel}</p>
+              <h2>{allDone ? '当前清单全部完成' : `还剩 ${remainingTasks.length} 项`}</h2>
             </div>
             <div className="progress-count" aria-label={`已完成 ${completedCount} 项，共 ${allTasks.length} 项`}>
               <strong>{completedCount}</strong>
@@ -230,12 +229,18 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
             aria-valuemin={0}
             aria-valuemax={allTasks.length}
             aria-valuenow={completedCount}
-            aria-label="本期完成进度"
+            aria-label="当前清单完成进度"
           >
             <span className="progress-fill" style={{ width: `${progressPercent}%` }} />
           </div>
           {allDone ? (
-            <p className="complete-hint">点右上角刷新按钮，可按最新模板开始下一轮。</p>
+            <p className="complete-hint">点右上角刷新按钮，可按最新模板重新生成当前清单。</p>
+          ) : activeCategory === 'weekly' || activeCategory === 'monthly' ? (
+            <p className="persist-hint">
+              {activeCategory === 'weekly'
+                ? '每周清单不会在周一自动清空；点右上角刷新才会重建。'
+                : '每月清单不会在月初自动清空；点右上角刷新才会重建。'}
+            </p>
           ) : null}
         </section>
       ) : null}
@@ -243,10 +248,10 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
       {!hasGenerated ? (
         <EmptyState
           icon={<ChecklistIcon size={30} />}
-          title="本期还没有清单"
+          title="当前还没有清单"
           description={
             categoryTemplateCount > 0
-              ? '按当前模板生成本期任务，做完一项就勾选一项。'
+              ? '按当前模板生成清单，做完一项就勾选一项。'
               : `还没有${categoryLabel}模板，先添加要长期坚持的事项吧。`
           }
           actionLabel={categoryTemplateCount > 0 ? '生成清单' : '去添加模板'}

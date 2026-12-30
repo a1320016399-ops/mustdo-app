@@ -436,6 +436,13 @@ p {
   line-height: 1.5;
 }
 
+.persist-hint {
+  margin: -2px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 /* ---------- 空状态 ---------- */
 
 .empty-state {

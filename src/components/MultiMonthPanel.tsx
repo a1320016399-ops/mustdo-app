@@ -1,26 +1,22 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { SupplyItem } from '../data/types';
+import type { MultiItem } from '../data/types';
 import {
-  addSupply,
-  confirmSupplyReplacement,
-  deleteSupply,
-  getSupplies,
+  addMultiItem,
+  confirmMultiReplacement,
+  deleteMultiItem,
+  getMultiItems,
   initializeData,
-  updateSupply,
+  updateMultiItem,
 } from '../data/storage';
-import {
-  calcNextMonth,
-  getCurrentMonthStr,
-} from '../utils/period';
+import { calcNextMonth, getCurrentMonthStr } from '../utils/period';
 import { formatMonth, MONTH_PATTERN } from '../utils/format';
-import { Sheet } from '../components/Sheet';
-import { SupplyCard } from '../components/SupplyCard';
-import { EmptyState } from '../components/EmptyState';
-import { LoadingState } from '../components/LoadingState';
-import { AlertIcon, PlusIcon, SupplyIcon } from '../components/Icons';
-import { useConfirm } from '../components/ConfirmProvider';
+import { Sheet } from './Sheet';
+import { MultiItemCard } from './MultiItemCard';
+import { EmptyState } from './EmptyState';
+import { AlertIcon, PlusIcon, SupplyIcon } from './Icons';
+import { useConfirm } from './ConfirmProvider';
 
-function sortSupplies(items: SupplyItem[], currentMonth: string): SupplyItem[] {
+function sortItems(items: MultiItem[], currentMonth: string): MultiItem[] {
   return [...items].sort((a, b) => {
     const aDue = a.nextMonth <= currentMonth;
     const bDue = b.nextMonth <= currentMonth;
@@ -29,25 +25,29 @@ function sortSupplies(items: SupplyItem[], currentMonth: string): SupplyItem[] {
   });
 }
 
-export function SuppliesPage() {
+interface MultiMonthPanelProps {
+  refreshToken: number;
+}
+
+export function MultiMonthPanel({ refreshToken }: MultiMonthPanelProps) {
   const confirm = useConfirm();
   const currentMonth = getCurrentMonthStr();
-  const [supplies, setSupplies] = useState<SupplyItem[]>([]);
+  const [items, setItems] = useState<MultiItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
 
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [editing, setEditing] = useState<SupplyItem | null>(null);
+  const [editing, setEditing] = useState<MultiItem | null>(null);
   const [name, setName] = useState('');
   const [frequency, setFrequency] = useState('12');
   const [nextMonth, setNextMonth] = useState(currentMonth);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const loadSupplies = useCallback(async (): Promise<SupplyItem[]> => {
+  const loadItems = useCallback(async (): Promise<MultiItem[]> => {
     await initializeData();
-    return getSupplies();
+    return getMultiItems();
   }, []);
 
   useEffect(() => {
@@ -55,14 +55,14 @@ export function SuppliesPage() {
     setLoading(true);
     setLoadError(false);
 
-    loadSupplies()
-      .then((items) => {
+    loadItems()
+      .then((loaded) => {
         if (cancelled) return;
-        setSupplies(sortSupplies(items, currentMonth));
+        setItems(sortItems(loaded, currentMonth));
         setLoading(false);
       })
       .catch((error: unknown) => {
-        console.error('加载物资失败', error);
+        console.error('加载多月事项失败', error);
         if (cancelled) return;
         setLoadError(true);
         setLoading(false);
@@ -71,11 +71,11 @@ export function SuppliesPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadSupplies, currentMonth, retryCount]);
+  }, [loadItems, currentMonth, retryCount, refreshToken]);
 
   const reload = useCallback(async () => {
-    const items = await getSupplies();
-    setSupplies(sortSupplies(items, currentMonth));
+    const loaded = await getMultiItems();
+    setItems(sortItems(loaded, currentMonth));
   }, [currentMonth]);
 
   const openAdd = () => {
@@ -87,7 +87,7 @@ export function SuppliesPage() {
     setSheetOpen(true);
   };
 
-  const openEdit = (item: SupplyItem) => {
+  const openEdit = (item: MultiItem) => {
     setEditing(item);
     setName(item.name);
     setFrequency(String(item.frequencyMonths));
@@ -108,7 +108,7 @@ export function SuppliesPage() {
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setFormError('请输入物资名称。');
+      setFormError('请输入事项名称。');
       return;
     }
 
@@ -131,13 +131,13 @@ export function SuppliesPage() {
     setFormError('');
     try {
       if (editing) {
-        await updateSupply(editing.id, {
+        await updateMultiItem(editing.id, {
           name: trimmedName,
           frequencyMonths: parsedFrequency,
           nextMonth,
         });
       } else {
-        await addSupply({
+        await addMultiItem({
           name: trimmedName,
           frequencyMonths: parsedFrequency,
           nextMonth,
@@ -147,7 +147,7 @@ export function SuppliesPage() {
       setEditing(null);
       await reload();
     } catch (error) {
-      console.error('保存物资失败', error);
+      console.error('保存多月事项失败', error);
       setFormError('保存失败，请稍后重试。');
     } finally {
       setSaving(false);
@@ -155,7 +155,7 @@ export function SuppliesPage() {
   };
 
   const handleConfirm = async (id: string) => {
-    const item = supplies.find((supply) => supply.id === id);
+    const item = items.find((entry) => entry.id === id);
     if (!item) return;
 
     const next = calcNextMonth(currentMonth, item.frequencyMonths);
@@ -166,80 +166,84 @@ export function SuppliesPage() {
     });
     if (!confirmed) return;
 
-    const updated = await confirmSupplyReplacement(id);
-    setSupplies(sortSupplies(updated, currentMonth));
+    const updated = await confirmMultiReplacement(id);
+    setItems(sortItems(updated, currentMonth));
   };
 
   const handleDelete = async (id: string) => {
-    const item = supplies.find((supply) => supply.id === id);
+    const item = items.find((entry) => entry.id === id);
     if (!item) return;
 
     const confirmed = await confirm({
-      title: '删除物资',
+      title: '删除多月事项',
       message: `确认删除「${item.name}」？删除后无法恢复。`,
       confirmText: '删除',
       tone: 'danger',
     });
     if (!confirmed) return;
 
-    await deleteSupply(id);
+    await deleteMultiItem(id);
     await reload();
   };
 
   if (loading) {
-    return <LoadingState />;
-  }
-
-  if (loadError) {
     return (
-      <div className="page">
-        <EmptyState
-          icon={<AlertIcon size={28} />}
-          title="读取物资失败"
-          description="请重试。如果正在使用无痕浏览，关闭后重新打开页面即可。"
-          actionLabel="重试"
-          onAction={() => setRetryCount((count) => count + 1)}
-        />
+      <div className="multi-loading" role="status" aria-label="正在加载多月事项">
+        <div className="skeleton skeleton-card" />
+        <div className="skeleton skeleton-row" />
+        <div className="skeleton skeleton-row short" />
       </div>
     );
   }
 
-  const dueCount = supplies.filter((item) => item.nextMonth <= currentMonth).length;
+  if (loadError) {
+    return (
+      <EmptyState
+        icon={<AlertIcon size={28} />}
+        title="读取多月事项失败"
+        description="请重试。如果正在使用无痕浏览，关闭后重新打开页面即可。"
+        actionLabel="重试"
+        onAction={() => setRetryCount((count) => count + 1)}
+      />
+    );
+  }
+
+  const dueCount = items.filter((item) => item.nextMonth <= currentMonth).length;
 
   return (
-    <div className="page">
-      <section className="stats-card" aria-label="物资统计">
+    <>
+      <section className="stats-card" aria-label="多月事项统计">
         <div className="stat">
-          <span>全部物资</span>
-          <strong>{supplies.length}</strong>
+          <span>全部事项</span>
+          <strong>{items.length}</strong>
         </div>
         <span className="stat-divider" aria-hidden="true" />
         <div className={`stat ${dueCount > 0 ? 'is-warning' : ''}`}>
           <span>待更换</span>
           <strong>{dueCount}</strong>
         </div>
-        <button type="button" className="add-pill" onClick={openAdd} aria-label="添加物资">
+        <button type="button" className="add-pill" onClick={openAdd} aria-label="添加多月事项">
           <PlusIcon size={16} />
           添加
         </button>
       </section>
 
-      {supplies.length > 0 ? (
+      {items.length > 0 ? (
         <p className="list-meta">按下次更换时间排序 · 点卡片可编辑</p>
       ) : null}
 
-      {supplies.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState
           icon={<SupplyIcon size={30} />}
-          title="还没有物资记录"
-          description="把需要定期更换的小物记录下来，到期时首页会自动提醒你。"
-          actionLabel="添加物资"
+          title="还没有多月更换事项"
+          description="把需要隔几个月更换的物品记在这里，到期后会排在列表前面。"
+          actionLabel="添加事项"
           onAction={openAdd}
         />
       ) : (
         <div className="card-list">
-          {supplies.map((item) => (
-            <SupplyCard
+          {items.map((item) => (
+            <MultiItemCard
               key={item.id}
               item={item}
               currentMonth={currentMonth}
@@ -253,16 +257,16 @@ export function SuppliesPage() {
 
       <Sheet
         open={sheetOpen}
-        title={editing ? '编辑物资' : '添加物资'}
+        title={editing ? '编辑多月事项' : '添加多月事项'}
         onClose={closeSheet}
       >
         <form className="form" onSubmit={(event) => void handleSubmit(event)}>
           <div className="field">
-            <label className="field-label" htmlFor="supply-name">
-              物资名称
+            <label className="field-label" htmlFor="multi-name">
+              事项名称
             </label>
             <input
-              id="supply-name"
+              id="multi-name"
               className="input"
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -275,11 +279,11 @@ export function SuppliesPage() {
           </div>
 
           <div className="field">
-            <label className="field-label" htmlFor="supply-frequency">
+            <label className="field-label" htmlFor="multi-frequency">
               更换频率（月）
             </label>
             <input
-              id="supply-frequency"
+              id="multi-frequency"
               className="input"
               value={frequency}
               onChange={(event) => setFrequency(event.target.value)}
@@ -295,17 +299,17 @@ export function SuppliesPage() {
           </div>
 
           <div className="field">
-            <label className="field-label" htmlFor="supply-next-month">
+            <label className="field-label" htmlFor="multi-next-month">
               下次更换月份
             </label>
             <input
-              id="supply-next-month"
+              id="multi-next-month"
               className="input"
               type="month"
               value={nextMonth}
               onChange={(event) => setNextMonth(event.target.value)}
             />
-            <p className="field-help">到期后会出现在首页的待更换提醒中。</p>
+            <p className="field-help">到期后会排在多月列表前面，并标记为待更换。</p>
           </div>
 
           {formError ? (
@@ -325,6 +329,6 @@ export function SuppliesPage() {
           </div>
         </form>
       </Sheet>
-    </div>
+    </>
   );
 }

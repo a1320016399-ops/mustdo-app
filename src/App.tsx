@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmProvider } from './components/ConfirmProvider';
 import { InstallTip } from './components/InstallTip';
-import { ChecklistIcon, CheckIcon, SupplyIcon, TemplateIcon } from './components/Icons';
+import { ChecklistIcon, CheckIcon, TemplateIcon } from './components/Icons';
 import { HomePage } from './pages/HomePage';
 import { TemplatesPage } from './pages/TemplatesPage';
-import { SuppliesPage } from './pages/SuppliesPage';
 import { formatToday } from './utils/format';
 
-type TabKey = 'home' | 'templates' | 'supplies';
+type TabKey = 'home' | 'templates';
 
 const TABS: { key: TabKey; label: string; icon: typeof ChecklistIcon }[] = [
   { key: 'home', label: '清单', icon: ChecklistIcon },
   { key: 'templates', label: '模板', icon: TemplateIcon },
-  { key: 'supplies', label: '物资', icon: SupplyIcon },
 ];
 
 function AppShell() {
@@ -30,12 +28,7 @@ function AppShell() {
       case 'templates':
         return {
           title: '模板管理',
-          subtitle: '按周期整理你的必做事项',
-        };
-      case 'supplies':
-        return {
-          title: '物资更换',
-          subtitle: '记录更换周期，到期自动提醒',
+          subtitle: '管理每日 / 每周 / 每月清单模板',
         };
     }
   })();
@@ -62,7 +55,6 @@ function AppShell() {
         <InstallTip />
         {activeTab === 'home' ? <HomePage onOpenTemplates={() => setActiveTab('templates')} /> : null}
         {activeTab === 'templates' ? <TemplatesPage /> : null}
-        {activeTab === 'supplies' ? <SuppliesPage /> : null}
       </main>
 
       <nav className="tab-bar" aria-label="主导航">

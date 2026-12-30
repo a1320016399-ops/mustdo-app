@@ -1,20 +1,18 @@
-import type { Category, SupplyItem, TaskInstance, TemplateItem } from './types';
-import { defaultSupplies, defaultTemplates } from './templates';
+import type { Category, MultiItem, TaskInstance, TemplateItem } from './types';
+import { defaultMultiItems, defaultTemplates } from './templates';
 import { calcNextMonth, generateId, getCurrentMonthStr, getPeriod } from '../utils/period';
 
 const KEYS = {
   TEMPLATES: 'mustdo_templates',
   TASKS: 'mustdo_tasks',
-  SUPPLIES: 'mustdo_supplies',
+  /** 原“物资”模块的数据键，保留不删除，供迁移使用 */
+  LEGACY_SUPPLIES: 'mustdo_supplies',
+  /** 新“多月”数据键 */
+  MULTI_ITEMS: 'mustdo_multi_items',
   INITIALIZED: 'mustdo_initialized',
 } as const;
 
-/**
- * 每周、每月清单会跨周期保留，只有手动刷新才切换。
- * 每日清单仍然按自然日切换。
- */
-const PERSISTENT_CATEGORIES = new Set<Category>(['weekly', 'monthly']);
-
+/** 所有清单都跨周期保留，只有手动刷新才切换。 */
 function activePeriodKey(category: Category): string {
   return `mustdo_active_${category}`;
 }
@@ -60,16 +58,29 @@ function writeList<T>(key: string, value: T[]): void {
 let initialization: Promise<void> | null = null;
 
 async function initializeDataInternal(): Promise<void> {
-  if (readRaw(KEYS.INITIALIZED)) return;
+  if (!readRaw(KEYS.INITIALIZED)) {
+    // 不覆盖已经存在的用户数据，只补齐缺失的部分。
+    if (readRaw(KEYS.TEMPLATES) == null) {
+      writeRaw(KEYS.TEMPLATES, JSON.stringify(defaultTemplates));
+    }
+    writeRaw(KEYS.INITIALIZED, 'true');
+  }
 
-  // 不覆盖已经存在的用户数据，只补齐缺失的部分。
-  if (readRaw(KEYS.TEMPLATES) == null) {
-    writeRaw(KEYS.TEMPLATES, JSON.stringify(defaultTemplates));
+  // 1.2.0：把旧版“物资”数据复制到新的“多月”存储。
+  // 旧 key 保持原样，确认旧数据仍然保留；之后所有多月操作只写新 key。
+  if (readRaw(KEYS.MULTI_ITEMS) == null) {
+    const legacyRaw = readRaw(KEYS.LEGACY_SUPPLIES);
+    let items: MultiItem[] = defaultMultiItems;
+    if (legacyRaw != null) {
+      try {
+        const parsed = JSON.parse(legacyRaw) as unknown;
+        if (Array.isArray(parsed)) items = parsed as MultiItem[];
+      } catch {
+        // 旧数据损坏时使用默认的物资清单，不删除旧 key。
+      }
+    }
+    writeList(KEYS.MULTI_ITEMS, items);
   }
-  if (readRaw(KEYS.SUPPLIES) == null) {
-    writeRaw(KEYS.SUPPLIES, JSON.stringify(defaultSupplies));
-  }
-  writeRaw(KEYS.INITIALIZED, 'true');
 }
 
 export function initializeData(): Promise<void> {
@@ -163,21 +174,15 @@ export async function getTasksForCategory(category: Category): Promise<TaskInsta
   const allTasks = await getAllTasks();
   const categoryTasks = allTasks.filter((task) => task.category === category);
 
-  // 每日清单仍然跟随当天日期。
-  if (!PERSISTENT_CATEGORIES.has(category)) {
-    const period = getPeriod(category);
-    return categoryTasks.filter((task) => task.period === period);
-  }
-
-  // 每周/每月清单使用最后一次手动刷新时记录的清单周期，
-  // 因此跨越周一或月初后仍然显示原来的任务和进度。
+  // 所有清单都使用最后一次手动刷新时记录的清单周期，
+  // 因此跨越次日、周一或月初后仍然显示原来的任务和进度。
   const activePeriod = readRaw(activePeriodKey(category));
   if (activePeriod) {
     return categoryTasks.filter((task) => task.period === activePeriod);
   }
 
   // 旧版本数据没有 activePeriod 标记时，优先沿用当前周期；
-  // 如果当前周期没有清单（刚跨过周期边界），则回退到最近生成的那一批。
+  // 如果当前周期没有清单（例如刚跨过周期边界），则回退到最近生成的那一批。
   const currentPeriod = getPeriod(category);
   const currentTasks = categoryTasks.filter((task) => task.period === currentPeriod);
   if (currentTasks.length > 0) {
@@ -194,7 +199,7 @@ export async function getTasksForCategory(category: Category): Promise<TaskInsta
   return [];
 }
 
-/** 清除当前周期的任务，并按最新模板重新生成。每日清单按自然日切换，每周/每月只由手动刷新切换。 */
+/** 清除当前周期的任务，并按最新模板重新生成；所有分类只由手动刷新切换。 */
 export async function refreshTasksForCategory(category: Category): Promise<TaskInstance[]> {
   const period = getPeriod(category);
   const allTasks = await getAllTasks();
@@ -215,11 +220,7 @@ export async function refreshTasksForCategory(category: Category): Promise<TaskI
     }));
 
   await saveTasks([...remaining, ...newTasks]);
-
-  if (PERSISTENT_CATEGORIES.has(category)) {
-    writeRaw(activePeriodKey(category), period);
-  }
-
+  writeRaw(activePeriodKey(category), period);
   return newTasks;
 }
 
@@ -248,50 +249,50 @@ export async function completeTask(taskId: string): Promise<TaskInstance | null>
   return task;
 }
 
-// ========== 物资 ==========
+// ========== 多月更换事项（原物资模块） ==========
 
-export async function getSupplies(): Promise<SupplyItem[]> {
-  return readList<SupplyItem>(KEYS.SUPPLIES);
+export async function getMultiItems(): Promise<MultiItem[]> {
+  return readList<MultiItem>(KEYS.MULTI_ITEMS);
 }
 
-export async function saveSupplies(supplies: SupplyItem[]): Promise<void> {
-  writeList(KEYS.SUPPLIES, supplies);
+export async function saveMultiItems(items: MultiItem[]): Promise<void> {
+  writeList(KEYS.MULTI_ITEMS, items);
 }
 
-export async function addSupply(item: Omit<SupplyItem, 'id'>): Promise<SupplyItem> {
-  const supplies = await getSupplies();
-  const newItem: SupplyItem = { ...item, id: generateId() };
-  supplies.push(newItem);
-  await saveSupplies(supplies);
+export async function addMultiItem(item: Omit<MultiItem, 'id'>): Promise<MultiItem> {
+  const items = await getMultiItems();
+  const newItem: MultiItem = { ...item, id: generateId() };
+  items.push(newItem);
+  await saveMultiItems(items);
   return newItem;
 }
 
-export async function updateSupply(
+export async function updateMultiItem(
   id: string,
-  updates: Partial<SupplyItem>,
+  updates: Partial<MultiItem>,
 ): Promise<void> {
-  const supplies = await getSupplies();
-  const index = supplies.findIndex((supply) => supply.id === id);
+  const items = await getMultiItems();
+  const index = items.findIndex((item) => item.id === id);
   if (index < 0) return;
-  supplies[index] = { ...supplies[index], ...updates };
-  await saveSupplies(supplies);
+  items[index] = { ...items[index], ...updates };
+  await saveMultiItems(items);
 }
 
-export async function deleteSupply(id: string): Promise<void> {
-  const supplies = await getSupplies();
-  await saveSupplies(supplies.filter((supply) => supply.id !== id));
+export async function deleteMultiItem(id: string): Promise<void> {
+  const items = await getMultiItems();
+  await saveMultiItems(items.filter((item) => item.id !== id));
 }
 
-export async function confirmSupplyReplacement(id: string): Promise<SupplyItem[]> {
-  const supplies = await getSupplies();
-  const index = supplies.findIndex((supply) => supply.id === id);
-  if (index < 0) return supplies;
+export async function confirmMultiReplacement(id: string): Promise<MultiItem[]> {
+  const items = await getMultiItems();
+  const index = items.findIndex((item) => item.id === id);
+  if (index < 0) return items;
 
-  const supply = supplies[index];
+  const item = items[index];
   const currentMonth = getCurrentMonthStr();
-  const nextMonth = calcNextMonth(currentMonth, supply.frequencyMonths);
+  const nextMonth = calcNextMonth(currentMonth, item.frequencyMonths);
 
-  supplies[index] = { ...supply, nextMonth, lastReplaced: currentMonth };
-  await saveSupplies(supplies);
-  return supplies;
+  items[index] = { ...item, nextMonth, lastReplaced: currentMonth };
+  await saveMultiItems(items);
+  return items;
 }

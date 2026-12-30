@@ -1,4 +1,4 @@
-import type { SupplyItem, TemplateItem } from './types';
+import type { MultiItem, TemplateItem } from './types';
 
 // 默认数据与原 Android 应用保持一致，首次打开时写入本机存储。
 
@@ -49,7 +49,7 @@ export const defaultTemplates: TemplateItem[] = [
 ];
 
 // 按下次更换月份升序
-export const defaultSupplies: SupplyItem[] = [
+export const defaultMultiItems: MultiItem[] = [
   { id: 's_1', name: '采耳勺', frequencyMonths: 3, nextMonth: '2026-08' },
   { id: 's_2', name: '眼镜布', frequencyMonths: 3, nextMonth: '2026-08' },
   { id: 's_3', name: '牙刷', frequencyMonths: 3, nextMonth: '2026-08' },

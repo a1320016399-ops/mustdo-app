@@ -2,7 +2,7 @@
   "id": "./",
   "name": "必做清单",
   "short_name": "必做清单",
-  "description": "按天、周、月管理必做事项，记录物资更换周期，离线可用。",
+  "description": "按每日、每周、每月、多月管理事项，离线可用。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./",

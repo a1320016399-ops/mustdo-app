@@ -20,7 +20,8 @@ export interface TaskInstance {
   period: string;
 }
 
-export interface SupplyItem {
+/** 多月更换事项：由原“物资”模块迁移而来 */
+export interface MultiItem {
   id: string;
   name: string;
   frequencyMonths: number;

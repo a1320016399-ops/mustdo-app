@@ -1,15 +1,17 @@
-import type { Category, MultiItem, TaskInstance, TemplateItem } from './types';
+import type { Category, LegacyMultiItem, TaskInstance, TemplateItem } from './types';
 import { defaultMultiItems, defaultTemplates } from './templates';
-import { calcNextMonth, generateId, getCurrentMonthStr, getPeriod } from '../utils/period';
+import { generateId, getPeriod } from '../utils/period';
 
 const KEYS = {
   TEMPLATES: 'mustdo_templates',
   TASKS: 'mustdo_tasks',
-  /** 原“物资”模块的数据键，保留不删除，供迁移使用 */
-  LEGACY_SUPPLIES: 'mustdo_supplies',
-  /** 新“多月”数据键 */
-  MULTI_ITEMS: 'mustdo_multi_items',
   INITIALIZED: 'mustdo_initialized',
+  /** 1.1.0 及以前的“物资”数据，保留不删除，供迁移使用 */
+  LEGACY_SUPPLIES: 'mustdo_supplies',
+  /** 1.2.0 的“多月更换”数据，保留不删除，供迁移使用 */
+  LEGACY_MULTI_ITEMS: 'mustdo_multi_items',
+  /** 旧物资/多月数据已转换为多月模板的标记 */
+  MULTI_TEMPLATES_MIGRATED: 'mustdo_multi_templates_migrated',
 } as const;
 
 /** 所有清单都跨周期保留，只有手动刷新才切换。 */
@@ -57,8 +59,25 @@ function writeList<T>(key: string, value: T[]): void {
 
 let initialization: Promise<void> | null = null;
 
+/** 优先读取 1.2.0 的旧“多月”数据，其次读取 1.1.0 的“物资”数据 */
+function readLegacyMultiItems(): LegacyMultiItem[] {
+  for (const key of [KEYS.LEGACY_MULTI_ITEMS, KEYS.LEGACY_SUPPLIES]) {
+    const raw = readRaw(key);
+    if (raw == null) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) return parsed as LegacyMultiItem[];
+    } catch {
+      // 当前旧 key 无法解析时继续尝试下一个。
+    }
+  }
+  return defaultMultiItems;
+}
+
 async function initializeDataInternal(): Promise<void> {
-  if (!readRaw(KEYS.INITIALIZED)) {
+  const hadExistingData = Boolean(readRaw(KEYS.INITIALIZED));
+
+  if (!hadExistingData) {
     // 不覆盖已经存在的用户数据，只补齐缺失的部分。
     if (readRaw(KEYS.TEMPLATES) == null) {
       writeRaw(KEYS.TEMPLATES, JSON.stringify(defaultTemplates));
@@ -66,20 +85,50 @@ async function initializeDataInternal(): Promise<void> {
     writeRaw(KEYS.INITIALIZED, 'true');
   }
 
-  // 1.2.0：把旧版“物资”数据复制到新的“多月”存储。
-  // 旧 key 保持原样，确认旧数据仍然保留；之后所有多月操作只写新 key。
-  if (readRaw(KEYS.MULTI_ITEMS) == null) {
-    const legacyRaw = readRaw(KEYS.LEGACY_SUPPLIES);
-    let items: MultiItem[] = defaultMultiItems;
-    if (legacyRaw != null) {
-      try {
-        const parsed = JSON.parse(legacyRaw) as unknown;
-        if (Array.isArray(parsed)) items = parsed as MultiItem[];
-      } catch {
-        // 旧数据损坏时使用默认的物资清单，不删除旧 key。
+  // 1.3.0：旧“物资/多月更换”记录转换为“多月”模板。
+  // 旧 mustdo_supplies / mustdo_multi_items 原样保留，不删除。
+  if (readRaw(KEYS.MULTI_TEMPLATES_MIGRATED) !== '1') {
+    const templates = readList<TemplateItem>(KEYS.TEMPLATES);
+    const hasMultiTemplates = templates.some((template) => template.category === 'multi');
+
+    let migratedTemplates: TemplateItem[] = [];
+    if (!hasMultiTemplates) {
+      migratedTemplates = readLegacyMultiItems().map((item) => ({
+        id: `multi_${item.id}`,
+        text: item.name,
+        category: 'multi',
+        frequency:
+          Number.isFinite(item.frequencyMonths) && item.frequencyMonths > 0
+            ? item.frequencyMonths
+            : undefined,
+        completedCount: 0,
+      }));
+      if (migratedTemplates.length > 0) {
+        writeList(KEYS.TEMPLATES, [...templates, ...migratedTemplates]);
       }
     }
-    writeList(KEYS.MULTI_ITEMS, items);
+
+    // 已有旧数据的用户升级时，直接给多月生成第一份清单；
+    // 全新安装的用户只得到模板，和每月一样需要点击“生成清单”。
+    if (hadExistingData && !hasMultiTemplates) {
+      const period = getPeriod('multi');
+      const existingTasks = readList<TaskInstance>(KEYS.TASKS);
+      const remaining = existingTasks.filter(
+        (task) => !(task.category === 'multi' && task.period === period),
+      );
+      const migratedTasks: TaskInstance[] = migratedTemplates.map((template) => ({
+        id: generateId(),
+        templateId: template.id,
+        text: template.text,
+        category: 'multi',
+        completed: false,
+        period,
+      }));
+      writeList(KEYS.TASKS, [...remaining, ...migratedTasks]);
+      writeRaw(activePeriodKey('multi'), period);
+    }
+
+    writeRaw(KEYS.MULTI_TEMPLATES_MIGRATED, '1');
   }
 }
 
@@ -249,50 +298,4 @@ export async function completeTask(taskId: string): Promise<TaskInstance | null>
   return task;
 }
 
-// ========== 多月更换事项（原物资模块） ==========
 
-export async function getMultiItems(): Promise<MultiItem[]> {
-  return readList<MultiItem>(KEYS.MULTI_ITEMS);
-}
-
-export async function saveMultiItems(items: MultiItem[]): Promise<void> {
-  writeList(KEYS.MULTI_ITEMS, items);
-}
-
-export async function addMultiItem(item: Omit<MultiItem, 'id'>): Promise<MultiItem> {
-  const items = await getMultiItems();
-  const newItem: MultiItem = { ...item, id: generateId() };
-  items.push(newItem);
-  await saveMultiItems(items);
-  return newItem;
-}
-
-export async function updateMultiItem(
-  id: string,
-  updates: Partial<MultiItem>,
-): Promise<void> {
-  const items = await getMultiItems();
-  const index = items.findIndex((item) => item.id === id);
-  if (index < 0) return;
-  items[index] = { ...items[index], ...updates };
-  await saveMultiItems(items);
-}
-
-export async function deleteMultiItem(id: string): Promise<void> {
-  const items = await getMultiItems();
-  await saveMultiItems(items.filter((item) => item.id !== id));
-}
-
-export async function confirmMultiReplacement(id: string): Promise<MultiItem[]> {
-  const items = await getMultiItems();
-  const index = items.findIndex((item) => item.id === id);
-  if (index < 0) return items;
-
-  const item = items[index];
-  const currentMonth = getCurrentMonthStr();
-  const nextMonth = calcNextMonth(currentMonth, item.frequencyMonths);
-
-  items[index] = { ...item, nextMonth, lastReplaced: currentMonth };
-  await saveMultiItems(items);
-  return items;
-}

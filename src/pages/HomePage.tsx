@@ -8,9 +8,8 @@ import {
   refreshTasksForCategory,
 } from '../data/storage';
 import { formatToday } from '../utils/format';
-import { HOME_TAB_OPTIONS, unitFor, type HomeTab } from '../utils/labels';
+import { CATEGORY_OPTIONS, unitFor } from '../utils/labels';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { MultiMonthPanel } from '../components/MultiMonthPanel';
 import { EmptyState } from '../components/EmptyState';
 import { LoadingState } from '../components/LoadingState';
 import { AlertIcon, CheckIcon, ChecklistIcon, RefreshIcon } from '../components/Icons';
@@ -33,17 +32,14 @@ function toTemplateMap(templates: TemplateItem[]): Record<string, TemplateItem> 
 
 export function HomePage({ onOpenTemplates }: HomePageProps) {
   const confirm = useConfirm();
-  const [activeCategory, setActiveCategory] = useState<HomeTab>('weekly');
+  const [activeCategory, setActiveCategory] = useState<Category>('weekly');
   const [allTasks, setAllTasks] = useState<TaskInstance[]>([]);
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
-  const [multiRefreshToken, setMultiRefreshToken] = useState(0);
 
   const today = formatToday();
-  const isMulti = activeCategory === 'multi';
-  const taskCategory: Category | null = isMulti ? null : activeCategory;
 
   const fetchData = useCallback(async (category: Category): Promise<LoadedData> => {
     await initializeData();
@@ -55,12 +51,6 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
   }, []);
 
   useEffect(() => {
-    if (activeCategory === 'multi') {
-      setLoading(false);
-      setLoadError(false);
-      return;
-    }
-
     let cancelled = false;
     setLoading(true);
     setLoadError(false);
@@ -92,30 +82,21 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
   const completedCount = allTasks.length - remainingTasks.length;
   const hasGenerated = allTasks.length > 0;
   const categoryTemplateCount = useMemo(
-    () =>
-      taskCategory
-        ? templates.filter((template) => template.category === taskCategory).length
-        : 0,
-    [templates, taskCategory],
+    () => templates.filter((template) => template.category === activeCategory).length,
+    [templates, activeCategory],
   );
   const categoryLabel =
-    HOME_TAB_OPTIONS.find((option) => option.value === activeCategory)?.label ?? '';
-  const unit = taskCategory ? unitFor(taskCategory) : '';
+    CATEGORY_OPTIONS.find((option) => option.value === activeCategory)?.label ?? '';
+  const unit = unitFor(activeCategory);
 
   const generateTasks = async () => {
-    if (!taskCategory) return;
-    const newTasks = await refreshTasksForCategory(taskCategory);
+    const newTasks = await refreshTasksForCategory(activeCategory);
     const nextTemplates = await getTemplates();
     setAllTasks(newTasks);
     setTemplates(nextTemplates);
   };
 
   const handleRefresh = async () => {
-    if (isMulti) {
-      setMultiRefreshToken((token) => token + 1);
-      return;
-    }
-
     if (hasGenerated) {
       const confirmed = await confirm({
         title: '刷新清单',
@@ -133,7 +114,6 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
   };
 
   const handleComplete = async (taskId: string) => {
-    if (!taskCategory) return;
     const task = allTasks.find((item) => item.id === taskId);
     if (!task) return;
 
@@ -146,18 +126,18 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
 
     await completeTask(taskId);
     const [nextTasks, nextTemplates] = await Promise.all([
-      getTasksForCategory(taskCategory),
+      getTasksForCategory(activeCategory),
       getTemplates(),
     ]);
     setAllTasks(nextTasks);
     setTemplates(nextTemplates);
   };
 
-  if (taskCategory && loading) {
+  if (loading) {
     return <LoadingState />;
   }
 
-  if (taskCategory && loadError) {
+  if (loadError) {
     return (
       <div className="page">
         <EmptyState
@@ -181,110 +161,104 @@ export function HomePage({ onOpenTemplates }: HomePageProps) {
         ? '每周清单不会在周一自动清空；点右上角刷新才会重建。'
         : activeCategory === 'monthly'
           ? '每月清单不会在月初自动清空；点右上角刷新才会重建。'
-          : '';
+          : '多月清单不会自动重置；点右上角刷新才会重建。';
 
   return (
     <div className="page">
       <div className="control-row">
         <SegmentedControl
-          options={HOME_TAB_OPTIONS}
+          options={CATEGORY_OPTIONS}
           value={activeCategory}
           onChange={setActiveCategory}
-          ariaLabel="选择清单分类"
+          ariaLabel="选择清单周期"
         />
         <button
           type="button"
           className="icon-button"
           onClick={() => void handleRefresh()}
-          aria-label={isMulti ? '刷新多月列表' : '按模板刷新当前清单'}
-          title={isMulti ? '刷新多月列表' : '刷新清单'}
+          aria-label="按模板刷新当前清单"
+          title="刷新清单"
         >
           <RefreshIcon size={20} />
         </button>
       </div>
 
-      {isMulti ? (
-        <MultiMonthPanel refreshToken={multiRefreshToken} />
-      ) : (
-        <>
-          {hasGenerated ? (
-            <section className={`progress-card ${allDone ? 'is-complete' : ''}`}>
-              <div className="progress-head">
-                <div>
-                  <p className="eyebrow">当前清单 · {categoryLabel}</p>
-                  <h2>{allDone ? '当前清单全部完成' : `还剩 ${remainingTasks.length} 项`}</h2>
-                </div>
-                <div
-                  className="progress-count"
-                  aria-label={`已完成 ${completedCount} 项，共 ${allTasks.length} 项`}
-                >
-                  <strong>{completedCount}</strong>
-                  <span>/{allTasks.length} 已完成</span>
-                </div>
-              </div>
-              <div
-                className="progress-track"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={allTasks.length}
-                aria-valuenow={completedCount}
-                aria-label="当前清单完成进度"
-              >
-                <span className="progress-fill" style={{ width: `${progressPercent}%` }} />
-              </div>
-              {allDone ? (
-                <p className="complete-hint">
-                  点右上角刷新按钮，可按最新模板重新生成当前清单。
-                </p>
-              ) : persistHint ? (
-                <p className="persist-hint">{persistHint}</p>
-              ) : null}
-            </section>
-          ) : null}
-
-          {!hasGenerated ? (
-            <EmptyState
-              icon={<ChecklistIcon size={30} />}
-              title="当前还没有清单"
-              description={
-                categoryTemplateCount > 0
-                  ? '按当前模板生成清单，做完一项就勾选一项。'
-                  : `还没有${categoryLabel}模板，先添加要长期坚持的事项吧。`
-              }
-              actionLabel={categoryTemplateCount > 0 ? '生成清单' : '去添加模板'}
-              onAction={
-                categoryTemplateCount > 0 ? () => void handleEmptyGenerate() : onOpenTemplates
-              }
-            />
-          ) : remainingTasks.length > 0 ? (
-            <div className="task-list">
-              {remainingTasks.map((task) => {
-                const template = templateMap[task.templateId];
-                const badge =
-                  template?.frequency != null
-                    ? `${template.completedCount || 0}/${template.frequency}${unit}`
-                    : undefined;
-
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    className="task-card"
-                    onClick={() => void handleComplete(task.id)}
-                    aria-label={`完成任务：${task.text}`}
-                  >
-                    <span className="task-check" aria-hidden="true">
-                      <CheckIcon size={15} strokeWidth={2.8} />
-                    </span>
-                    <span className="task-text">{task.text}</span>
-                    {badge ? <span className="task-badge">{badge}</span> : null}
-                  </button>
-                );
-              })}
+      {hasGenerated ? (
+        <section className={`progress-card ${allDone ? 'is-complete' : ''}`}>
+          <div className="progress-head">
+            <div>
+              <p className="eyebrow">当前清单 · {categoryLabel}</p>
+              <h2>{allDone ? '当前清单全部完成' : `还剩 ${remainingTasks.length} 项`}</h2>
             </div>
-          ) : null}
-        </>
-      )}
+            <div
+              className="progress-count"
+              aria-label={`已完成 ${completedCount} 项，共 ${allTasks.length} 项`}
+            >
+              <strong>{completedCount}</strong>
+              <span>/{allTasks.length} 已完成</span>
+            </div>
+          </div>
+          <div
+            className="progress-track"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={allTasks.length}
+            aria-valuenow={completedCount}
+            aria-label="当前清单完成进度"
+          >
+            <span className="progress-fill" style={{ width: `${progressPercent}%` }} />
+          </div>
+          {allDone ? (
+            <p className="complete-hint">
+              点右上角刷新按钮，可按最新模板重新生成当前清单。
+            </p>
+          ) : (
+            <p className="persist-hint">{persistHint}</p>
+          )}
+        </section>
+      ) : null}
+
+      {!hasGenerated ? (
+        <EmptyState
+          icon={<ChecklistIcon size={30} />}
+          title="当前还没有清单"
+          description={
+            categoryTemplateCount > 0
+              ? '按当前模板生成清单，做完一项就勾选一项。'
+              : `还没有${categoryLabel}模板，先添加要长期坚持的事项吧。`
+          }
+          actionLabel={categoryTemplateCount > 0 ? '生成清单' : '去添加模板'}
+          onAction={
+            categoryTemplateCount > 0 ? () => void handleEmptyGenerate() : onOpenTemplates
+          }
+        />
+      ) : remainingTasks.length > 0 ? (
+        <div className="task-list">
+          {remainingTasks.map((task) => {
+            const template = templateMap[task.templateId];
+            const badge =
+              template?.frequency != null
+                ? `${template.completedCount || 0}/${template.frequency}${unit}`
+                : undefined;
+
+            return (
+              <button
+                key={task.id}
+                type="button"
+                className="task-card"
+                onClick={() => void handleComplete(task.id)}
+                aria-label={`完成任务：${task.text}`}
+              >
+                <span className="task-check" aria-hidden="true">
+                  <CheckIcon size={15} strokeWidth={2.8} />
+                </span>
+                <span className="task-text">{task.text}</span>
+                {badge ? <span className="task-badge">{badge}</span> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       <p className="page-footnote">数据只保存在这台设备的浏览器中 · {today}</p>
     </div>

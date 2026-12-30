@@ -35,6 +35,7 @@ export function getPeriod(category: Category, date: Date = new Date()): string {
     case 'weekly':
       return getCurrentWeekStr(date);
     case 'monthly':
+    case 'multi':
       return getCurrentMonthStr(date);
   }
 }

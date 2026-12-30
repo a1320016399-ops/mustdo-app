@@ -43,7 +43,18 @@ export function TemplatesPage() {
   const unit = unitFor(activeCategory);
   const categoryLabel =
     CATEGORY_OPTIONS.find((option) => option.value === activeCategory)?.label ?? '';
+  const isMulti = activeCategory === 'multi';
   const showCountField = frequency.trim() !== '';
+  const emptyDescription = isMulti
+    ? '添加一件需要隔几个月做一次的事。可以设置成每几个月一次，留空表示每次多月清单都会包含。'
+    : `添加一件需要每${unit}坚持的事。频率可以留空，也可以设置成每几${unit}做一次。`;
+  const frequencyPlaceholder = isMulti
+    ? '例如 3，表示每 3 个月一次'
+    : `例如 2，表示每 2 ${unit}一次`;
+  const frequencyHelp = isMulti
+    ? '留空表示每次多月清单都会包含；填数字表示每几个月做一次。'
+    : `留空表示每${unit}都要做；填数字表示每几${unit}做一次。`;
+  const blankFrequencyText = isMulti ? '每次多月清单都做' : `每${unit}必做`;
 
   const loadTemplates = useCallback(async (category: Category): Promise<TemplateItem[]> => {
     await initializeData();
@@ -248,7 +259,7 @@ export function TemplatesPage() {
         <EmptyState
           icon={<TemplateIcon size={30} />}
           title={`还没有${categoryLabel}模板`}
-          description={`添加一件需要每${unit}坚持的事。频率可以留空，也可以设置成每几${unit}做一次。`}
+          description={emptyDescription}
           actionLabel="添加模板"
           onAction={openAdd}
         />
@@ -290,7 +301,7 @@ export function TemplatesPage() {
                   <span className="template-sub">
                     {freq
                       ? `每${freq}${unit} · 已完成 ${count} 次`
-                      : `每${unit}必做`}
+                      : blankFrequencyText}
                   </span>
                 </button>
 
@@ -349,15 +360,13 @@ export function TemplatesPage() {
               className="input"
               value={frequency}
               onChange={(event) => setFrequency(event.target.value)}
-              placeholder={`例如 2，表示每 2 ${unit}一次`}
+              placeholder={frequencyPlaceholder}
               inputMode="numeric"
               autoComplete="off"
               maxLength={3}
               enterKeyHint="done"
             />
-            <p className="field-help">
-              留空表示每{unit}都要做；填数字表示每几{unit}做一次。
-            </p>
+            <p className="field-help">{frequencyHelp}</p>
           </div>
 
           {showCountField ? (

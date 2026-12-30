@@ -1,8 +1,8 @@
 /* 由 scripts/generate-sw.mjs 自动生成，请勿手动修改。 */
-const CACHE_NAME = "mustdo-1.2.0-7cd66f5c3753";
+const CACHE_NAME = "mustdo-1.3.0-7699ab4ffb8f";
 const PRECACHE_URLS = [
   "./",
-  "./assets/index-C1X22jIt.js",
+  "./assets/index-aPTyQjNm.js",
   "./assets/index-tj_aEGZX.css",
   "./icons/favicon-32.png",
   "./icons/favicon-64.png",

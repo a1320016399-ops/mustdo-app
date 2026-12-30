@@ -28,7 +28,7 @@ function AppShell() {
       case 'templates':
         return {
           title: '模板管理',
-          subtitle: '管理每日 / 每周 / 每月清单模板',
+          subtitle: '管理每日 / 每周 / 每月 / 多月清单模板',
         };
     }
   })();

@@ -1,4 +1,4 @@
-export type Category = 'daily' | 'weekly' | 'monthly';
+export type Category = 'daily' | 'weekly' | 'monthly' | 'multi';
 
 export interface TemplateItem {
   id: string;
@@ -20,8 +20,8 @@ export interface TaskInstance {
   period: string;
 }
 
-/** 多月更换事项：由原“物资”模块迁移而来 */
-export interface MultiItem {
+/** 旧版“物资 / 多月更换”记录结构，仅用于迁移到多月模板 */
+export interface LegacyMultiItem {
   id: string;
   name: string;
   frequencyMonths: number;
